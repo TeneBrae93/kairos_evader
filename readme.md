@@ -8,13 +8,15 @@ Author: **Tyler Ramsbey** - [Kairos Sec](https://kairos-sec.com) - [Hack Smarter
 
 ## What It Does
 
-Kairos Evader takes raw shellcode (from any C2 framework) and produces a fully self-contained Windows DLL or EXE with:
+Kairos Evader takes raw shellcode (from any C2 framework) or a Windows PE file (EXE, DLL, or .NET assembly) and produces a fully self-contained Windows DLL or EXE with:
 
 - **AES-256-CBC encryption** - payload is encrypted at rest, decrypted only at runtime
+- **PE to shellcode conversion** - EXE/DLL/.NET payloads such as GodPotato are converted with [Donut](https://github.com/TheWover/donut), which adds its own compression, random naming, and Chaskey encryption before the AES layer
 - **Randomized source code** - every build produces a unique binary with different variable names, function names, and junk code
 - **RW → RX memory permissions** - avoids the `PAGE_EXECUTE_READWRITE` behavioral flag
 - **Optional sandbox evasion** - configurable sleep delay with timing verification
-- **No console window** - silent execution for both DLL and EXE formats
+- **Subsystem-aware EXEs** - console payloads keep a console so their output is visible, GUI payloads and raw shellcode stay silent (override with `--console` / `--gui`)
+- **x86 and x64 loaders** - the loader architecture follows the input PE, or set it explicitly with `--donut-arch`
 
 ### Limitations
 
@@ -38,6 +40,7 @@ Kairos Sec primarily does standard pentesting. Full EDR evasion is not something
 - **Python 3.10+**
 - **mingw-w64** cross-compiler
 - **pycryptodome** Python package
+- **Donut** only when converting EXE/DLL payloads (binary in `PATH`, or `pip install donut-shellcode`)
 
 ## Installation
 
@@ -51,6 +54,16 @@ sudo apt install mingw-w64
 
 # Install Python dependencies
 pip install -r requirements.txt
+
+# Optional: install Donut for EXE/DLL inputs
+pip install donut-shellcode
+```
+
+If you prefer the standalone Donut generator, build it and point `--donut` at the binary:
+
+```bash
+git clone https://github.com/TheWover/donut.git
+cd donut && make
 ```
 
 ## Usage
@@ -66,12 +79,50 @@ Add sandbox evasion delay
 ```bash
 python3 kairos_evader.py --payload payload.bin --dll comctl32.dll --delay 10
 ```
+Convert an EXE to shellcode and wrap it (Donut runs automatically)
+```bash
+python3 kairos_evader.py --payload GodPotato.exe --exe SystemPropertiesAdvanced.exe
+```
+Pass arguments to the converted EXE. Arguments are baked into the Donut
+payload at build time — the wrapper does not forward its own command line.
+```bash
+python3 kairos_evader.py --payload GodPotato.exe --exe svcupdate.exe \
+  --donut-args '-p "-cmd \"cmd /c whoami\""'
+```
+Pass Donut options for .NET assemblies (class, method, runtime)
+```bash
+python3 kairos_evader.py --payload Helper.dll --exe svcupdate.exe \
+  --donut-args '-c Acme.Runtime.Helper -m Run'
+```
+Keep the console visible (or force a silent GUI build) when wrapping a console EXE
+```bash
+python3 kairos_evader.py --payload GodPotato.exe --exe svcupdate.exe --console
+python3 kairos_evader.py --payload GodPotato.exe --exe svcupdate.exe --gui
+```
 Full help
 ```bash
 python3 kairos_evader.py -h
 ```
+## PE Payloads
+
+`--donut-args` accepts the normal Donut switches (`-p/--params`, `-c/--class`,
+`-m/--method`, `-r/--runtime`, `-e/--entropy`, `-b/--bypass`, `-z/--compress`,
+`-x/--exit`, `-t/--thread`, `-w/--unicode`) and works with both the Donut CLI
+and the `donut-shellcode` Python module.
+
+EXE wrappers default to the same subsystem as the input PE: a console payload
+such as GodPotato keeps a console so its output and errors are visible, while
+GUI payloads and raw shellcode stay silent. Use `--console` or `--gui` to
+override.
+
+The loader architecture follows the input PE (32-bit executables get an x86
+loader) and can be forced with `--donut-arch x86|x64|both`. A raw shellcode
+payload defaults to x64.
+
 ## Generating Shellcode 
 Kairos Evader is framework-agnostic - it works with any raw shellcode (but has only been tested directly with Sliver and Metasploit). 
+
+When `--payload` points at a PE file (detected by its `MZ`/`PE` header), Kairos Evader runs it through Donut to produce position-independent shellcode before applying the AES-256 layer. Use `--donut` to select a specific generator binary and `--donut-arch` to override the automatically detected architecture.
 
 #### Using Sliver C2
 ```bash
