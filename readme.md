@@ -1,3 +1,6 @@
+#### AI Disclosure
+I made this tool alongside OpenCode. I provided the structure/framework/testing, but OpenCode did most of the coding. 
+
 # Kairos Evader
 
 **Hardened AES-256 encrypted shellcode loader builder for authorized penetration testing.**
